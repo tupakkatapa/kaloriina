@@ -1,6 +1,6 @@
 # Kaloriina
 
-> Written largely by AI, reviewed and maintained by me
+> Designed, reviewed and maintained by me. Most of the code was written by AI.
 
 Got tired of juggling a calorie counter, a workout log, a habit tracker, a sleep app and a scale app, each with its own account, ads and idea of what my data is worth. So here is one self-hosted food, training and health diary for all of it.
 

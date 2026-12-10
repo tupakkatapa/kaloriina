@@ -969,9 +969,10 @@ async function entryForm(entry) {
   const sub = contextLine(
     entry.day,
     null,
-    entry.source
-      ? `From ${SOURCES[food?.kind === "recipe" ? "recipe" : entry.source]}`
-      : null,
+    food?.brand ||
+      (entry.source
+        ? `From ${SOURCES[food?.kind === "recipe" ? "recipe" : entry.source]}`
+        : null),
   );
   // The food's view (`amountView`) at this amount; without a food (gone,
   // or imported history) only its amount as logged.

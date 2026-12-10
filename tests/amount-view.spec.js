@@ -143,3 +143,24 @@ test("Repeat daily on the log screen logs a series", async ({
   await page.locator("#toast").getByRole("button", { name: "Undo" }).click();
   await expect.poll(due).toEqual([]);
 });
+
+test("an entry's line under its name names the food's brand, as its log screen", async ({
+  page,
+  request,
+}, testInfo) => {
+  const { tag, day } = unique(1302, testInfo);
+  const f = await food(request, {
+    name: `Yoghurt ${tag}`,
+    brand: "Valio",
+    per100: LEAN,
+  });
+  const {
+    entries: [e],
+  } = await entry(request, { day, group: "Eaten", food_id: f.id, grams: 150 });
+  const sub = page.locator("main > section .title ~ form p.muted").first();
+  await page.goto(`/#/log/${day}/Eaten/${f.id}`);
+  await expect(sub).toHaveText(/ · Eaten · Valio$/u);
+  await page.goto(`/#/entry/${e.id}`);
+  await expect(page.getByRole("link", { name: "Log again" })).toBeVisible();
+  await expect(sub).toHaveText(/ · Valio$/u);
+});

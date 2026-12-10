@@ -314,13 +314,24 @@ test("touching: a subtab lists the pairs of its domain", () => {
   assert.equal(touching(found, "activity").length, 0);
 });
 
-test("discovery: a built-in habit and its food series are one series", async () => {
+// Caffeine's food series shows on Habits too: its habit's would be the same
+// pattern twice there. Water's shows on Food alone: its habit's is Habits' one.
+test("discovery: a built-in habit's series gives way only to a food series on Habits", async () => {
   const s = lagged("caffeine", "checkin:stress", 90, 0);
-  s["habit:caffeine"] = { ...s.caffeine, groups: ["food"] };
-  s["n:water"] = { ...s.caffeine, groups: ["food"] };
-  s["habit:water"] = { ...s.caffeine, groups: ["food"] };
+  const habit = { ...s.caffeine, groups: ["food"], domain: ["habits"] };
+  s["habit:caffeine"] = habit;
+  s["n:water"] = { ...s.caffeine, groups: ["food"], domain: ["food"] };
+  s["habit:water"] = habit;
+  const found = await discover(s, THROUGH);
+  assert.deepEqual(found.map((r) => r.id).toSorted(), [
+    "pattern:caffeine~checkin:stress",
+    "pattern:checkin:stress~habit:water",
+    "pattern:checkin:stress~n:water",
+  ]);
   assert.deepEqual(
-    (await discover(s, THROUGH)).map((r) => r.id),
-    ["pattern:caffeine~checkin:stress", "pattern:checkin:stress~n:water"],
+    touching(found, "habits")
+      .map((r) => r.id)
+      .toSorted(),
+    ["pattern:caffeine~checkin:stress", "pattern:checkin:stress~habit:water"],
   );
 });

@@ -389,7 +389,8 @@ const rhoOf = (a, b, days) =>
   );
 
 // The food series a built-in habit's series is read from ("habit:caffeine"
-// is "caffeine", "habit:water" is "n:water"); none for a tracker's.
+// is "caffeine", "habit:water" is "n:water"); none for a tracker's. One
+// shown on Habits stands in for the habit's there.
 const foodTwin = (k) => {
   const key = /^habit:(\D.*)$/u.exec(k)?.[1];
   return key ? [key, `n:${key}`] : [];
@@ -413,8 +414,9 @@ const pause = () =>
 export async function discover(series, through) {
   const { end, raw, prepared } = windowed(series, through);
   const enough = (k) => prepared[k]?.samples.length >= D_MIN_PAIRS;
+  const onHabits = (k) => describe(k, prepared[k]).domain.includes("habits");
   const keys = Object.keys(prepared).filter(
-    (k) => enough(k) && !foodTwin(k).some((t) => enough(t)),
+    (k) => enough(k) && !foodTwin(k).some((t) => enough(t) && onHabits(t)),
   );
   const about = Object.fromEntries(
     keys.map((k) => [k, describe(k, prepared[k])]),

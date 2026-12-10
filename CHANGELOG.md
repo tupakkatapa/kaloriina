@@ -28,6 +28,7 @@ Breaking: meals are gone, each one becomes a recipe (database 70 → 75; from 0.
   - Set and cleared in the workout editor; the step's `max: true` stands in for reps or seconds
   - The run shows your last time and your best; reps start at last time's most, a hold counts up until Done
   - The result saves as a set and counts for Records
+  - An export holding a max step imports into this release or later; an older one refuses it ("give reps or seconds")
 - An evening check-in prompt and a weigh-in reminder, with Settings → Reminders to turn them off
 - `--db` reads `KALORIINA_DB`; on NixOS, `kaloriina` uses the service's database as the service user
 - One-off items: "One-off item" on a group's Add screen (or "Add … as a one-off" after a search)

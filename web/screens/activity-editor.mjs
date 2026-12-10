@@ -60,6 +60,7 @@ import {
   describeSet,
   effort,
   fit,
+  holds,
   library,
   recordSets,
   unroll,
@@ -68,18 +69,23 @@ import {
 // Whether an activity type takes a distance: the server's rule.
 const takesDistance = (type) => Boolean(activityType(type)?.distance);
 
-// The sets a workout plans, as an activity records them.
+// The sets a workout plans, as an activity records them. A max step's
+// reps or seconds are left to fill: a hold's `seconds` is null.
 const plannedSets = (steps, byId) =>
   unroll(steps, byId)
     .filter((s) => s.kind === "exercise")
-    .map(({ exercise_id, reps, seconds, kg: weight, side }) => ({
-      exercise_id,
-      name: byId.get(exercise_id)?.name ?? `Exercise ${exercise_id}`,
-      ...(reps ? { reps } : {}),
-      ...(seconds ? { seconds } : {}),
-      ...(weight ? { kg: weight } : {}),
-      ...(side ? { side } : {}),
-    }));
+    .map((s) => {
+      const { exercise_id, reps, seconds, kg: weight, side } = s;
+      const e = byId.get(exercise_id);
+      return {
+        exercise_id,
+        name: e?.name ?? `Exercise ${exercise_id}`,
+        ...(reps ? { reps } : {}),
+        ...(holds(s, e) ? { seconds: seconds ?? null } : {}),
+        ...(weight ? { kg: weight } : {}),
+        ...(side ? { side } : {}),
+      };
+    });
 
 // Sets as an editable list under their exercises (sets of one exercise in
 // a row are its group, its name leading to its page): each set's reps or

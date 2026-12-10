@@ -735,3 +735,67 @@ test("a max step shows Max, last time and best; reps start at the last result, a
     ["Plank", null, 50],
   ]);
 });
+
+test("an activity logged by hand from a workout leaves a max step's reps or seconds to fill", async ({
+  page,
+  request,
+}, testInfo) => {
+  const { tag, day } = unique(73, testInfo);
+  const id = await exerciseIds(request);
+  const w = await workout(request, {
+    name: `Test day ${tag}`,
+    steps: [
+      { kind: "exercise", exercise_id: id("Pull-up"), max: true },
+      { kind: "exercise", exercise_id: id("Plank"), max: true },
+    ],
+  });
+  const pid = await ownProfile(page, request, `Max ${tag}`);
+  await page.goto(`/#/activity/new?day=${day}`);
+  await page
+    .getByRole("combobox", { name: "Workout", exact: true })
+    .selectOption({ label: w.name });
+  const reps = page.getByLabel("Pull-up reps");
+  const seconds = page.getByLabel("Plank seconds");
+  await expect(reps).toHaveValue("");
+  await expect(seconds).toHaveValue("");
+  await reps.fill("9");
+  await seconds.fill("60");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page).toHaveURL(new RegExp(`#/day/${day}$`, "u"));
+  const [saved] = await getJson(
+    request,
+    `/api/profiles/${pid}/activities?from=${day}&to=${day}`,
+  );
+  expect(
+    saved.sets.map((x) => [x.name, x.reps ?? null, x.seconds ?? null]),
+  ).toEqual([
+    ["Pull-up", 9, null],
+    ["Plank", null, 60],
+  ]);
+});
+
+test("a max step done at 0 reps records nothing", async ({
+  page,
+  request,
+}, testInfo) => {
+  const { tag } = unique(76, testInfo);
+  const id = await exerciseIds(request);
+  const w = await workout(request, {
+    name: `Test day ${tag}`,
+    steps: [
+      { kind: "exercise", exercise_id: id("Pull-up"), max: true },
+      { kind: "exercise", exercise_id: id("Push-up"), reps: 5 },
+    ],
+  });
+  await ownProfile(page, request, `Max ${tag}`);
+  await page.goto(`/#/workout/${w.id}/run`);
+  await expect(page.locator(".run-amount")).toHaveText("× 0");
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(page.locator(".run-where")).toHaveText("Step 2 of 2");
+  expect((await kept(page, w.id)).done[0]).toEqual({});
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "One rep more" }).click();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(page.locator(".run-where")).toHaveText("Step 2 of 2");
+  expect((await kept(page, w.id)).done[0]).toEqual({ reps: 1, reached: true });
+});

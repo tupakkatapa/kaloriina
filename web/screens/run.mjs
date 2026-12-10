@@ -352,7 +352,11 @@ export async function workoutRun(id, params) {
       const held = up(step()) ? remaining() : step().seconds - remaining();
       if (held <= 0) return;
       done().seconds = Math.max(done().seconds ?? 0, held);
-    } else done().reps ??= target(step());
+    } else {
+      // A max step at 0 is one not done.
+      if (step().max && reps() === 0) return;
+      done().reps ??= target(step());
+    }
     done().reached = true;
   };
   const finish = () => {

@@ -235,7 +235,7 @@ fn naps(block: &[Sleep], prefix: &str, tz: &TimeZone, latest: Date) -> (Vec<NapB
                 day,
                 stages: stages
                     .iter()
-                    .map(|&((a, b), st)| ((a, b.min(end)), st))
+                    .map(|&((a, b), st)| ((a.max(start), b.min(end)), st))
                     .filter(|((a, b), _)| b > a)
                     .collect(),
             }),
@@ -534,6 +534,31 @@ pub fn health_connect_sleeps(records: &[(String, String)], tz: &TimeZone) -> Hea
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A nap's stage spans are clipped to it at both ends.
+    #[test]
+    fn a_naps_stages_are_clipped_to_it() {
+        let at = |t: &str| format!("2026-10-05T{t}:00Z").parse().unwrap();
+        let nap = Sleep {
+            id: "n".into(),
+            span: (at("13:00"), at("14:00")),
+            offsets: (None, None),
+            rank: (false, 0),
+            stages: vec![
+                ((at("12:50"), at("13:30")), Stage::Light),
+                ((at("13:30"), at("14:10")), Stage::Deep),
+            ],
+            bpm: None,
+        };
+        let got = sleeps(vec![nap], "", &TimeZone::UTC, Date::constant(9999, 12, 31));
+        assert_eq!(
+            got.naps[0].stages,
+            [
+                ((at("13:00"), at("13:30")), Stage::Light),
+                ((at("13:30"), at("14:00")), Stage::Deep),
+            ]
+        );
+    }
 
     /// `tests/fixtures/health/sleep-blocks.json`: the night rule's cases (the
     /// phone ran them too until the server became the nights' only author).

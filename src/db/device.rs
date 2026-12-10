@@ -342,26 +342,35 @@ fn shown_stages(
 
 /// `pid`'s naps that show in `[from, to]` (either end open), by day and
 /// start ([`shown_naps`]; a day either side is read for its overlaps),
-/// each with its stage spans ([`in_nap`]).
+/// without their stage spans ([`with_stages`]).
 pub fn nap_list(
     conn: &Connection,
     pid: ProfileId,
     from: Option<&str>,
     to: Option<&str>,
 ) -> Result<Vec<Nap>, Error> {
-    let mut shown: Vec<Nap> = shown_naps(naps_near(conn, pid, from, to)?)
+    Ok(shown_naps(naps_near(conn, pid, from, to)?)
         .into_iter()
         .filter(|n| {
             from.is_none_or(|f| n.day.as_str() >= f) && to.is_none_or(|t| n.day.as_str() <= t)
         })
-        .collect();
-    if !shown.is_empty() {
-        let stages = sleep_stage_list(conn, pid, from, to)?;
-        for n in &mut shown {
+        .collect())
+}
+
+/// `naps` of day `day`, each with its stage spans ([`in_nap`]).
+pub fn with_stages(
+    conn: &Connection,
+    pid: ProfileId,
+    day: &str,
+    mut naps: Vec<Nap>,
+) -> Result<Vec<Nap>, Error> {
+    if !naps.is_empty() {
+        let stages = sleep_stage_list(conn, pid, Some(day), Some(day))?;
+        for n in &mut naps {
             n.stages = stages.iter().filter(|s| in_nap(s, n)).cloned().collect();
         }
     }
-    Ok(shown)
+    Ok(naps)
 }
 
 /// Every nap of `pid` stored in `[from, to]` and a day either side, shown
@@ -385,14 +394,22 @@ fn naps_near(
 /// Whether stage span `s` is nap `n`'s: from its source, on its day,
 /// starting inside it.
 fn in_nap(s: &SleepStage, n: &Nap) -> bool {
-    let at = |x: &str| x.parse::<Timestamp>().ok();
     let same_source = matches!(
         (n.source, s.source),
         (NapSource::HealthConnect, StageSource::HealthConnect)
             | (NapSource::Import, StageSource::Import)
     );
-    match (at(&n.start_at), at(&n.end_at), at(&s.start_at)) {
-        (Some(start), Some(end), Some(t)) => same_source && n.day == s.day && start <= t && t < end,
+    same_source && starts_within(s, &n.day, &n.start_at, &n.end_at)
+}
+
+/// Whether stage span `s` is on `day` and starts in `[start, end)`.
+fn starts_within(s: &SleepStage, day: &str, start: &str, end: &str) -> bool {
+    if s.day != day {
+        return false;
+    }
+    let at = |x: &str| x.parse::<Timestamp>().ok();
+    match (at(start), at(end), at(&s.start_at)) {
+        (Some(start), Some(end), Some(t)) => start <= t && t < end,
         _ => false,
     }
 }
@@ -510,7 +527,7 @@ fn shown_days(
 /// are kept as the import's own (`import_day`, merged per column:
 /// [`google_days_put`]), and show wherever the device has nothing; a night
 /// imported again replaces its spans; naps beyond [`NAPS_MAX`] a day are
-/// skipped; workouts are added unless already there ([`import_workouts`]).
+/// skipped, their spans with them; workouts are added unless already there ([`import_workouts`]).
 /// Running it again changes nothing. Days counts those whose shown values
 /// changed, nights those that gained one.
 pub fn device_fill(
@@ -545,13 +562,22 @@ pub fn device_fill(
         )?
         .execute(params![pid, StageSource::Import, day])?;
     }
-    stages_put(&tx, pid, stages)?;
     let mut per_day: BTreeMap<&str, usize> = BTreeMap::new();
     let (naps, over): (Vec<&NapIn>, Vec<&NapIn>) = naps.iter().partition(|n| {
         let seen = per_day.entry(n.day.as_str()).or_default();
         *seen += 1;
         *seen <= NAPS_MAX
     });
+    let stages: Vec<SleepStage> = stages
+        .iter()
+        .filter(|s| {
+            !over
+                .iter()
+                .any(|n| starts_within(s, &n.day, &n.start_at, &n.end_at))
+        })
+        .cloned()
+        .collect();
+    stages_put(&tx, pid, &stages)?;
     let naps: Vec<NapIn> = naps.into_iter().cloned().collect();
     let naps = naps_insert(&tx, pid, NapSource::Import, &naps)?;
     let (mut changed, mut nights) = (0, 0);

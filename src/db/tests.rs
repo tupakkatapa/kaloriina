@@ -4323,6 +4323,33 @@ fn imported_naps_are_capped_per_day() {
     assert_eq!(nap_list(&conn, ME, None, None).unwrap().len(), NAPS_MAX);
 }
 
+// A nap past the cap leaves no stage spans behind for the night to show.
+#[test]
+fn a_capped_naps_stages_are_dropped_with_it() {
+    let mut conn = memory();
+    let mut naps: Vec<NapIn> = (0..NAPS_MAX)
+        .map(|i| {
+            nap_in(
+                &format!("gh-{i}"),
+                "2026-10-05",
+                &format!("{i:02}:00:00"),
+                &format!("{i:02}:20:00"),
+            )
+        })
+        .collect();
+    naps.push(nap_in("gh-over", "2026-10-05", "00:30:00", "00:50:00"));
+    let last = naps.last().unwrap();
+    let stage = SleepStage {
+        day: "2026-10-05".into(),
+        start_at: last.start_at.clone(),
+        end_at: last.end_at.clone(),
+        stage: SleepStageKind::Light,
+        source: StageSource::Import,
+    };
+    device_fill(&mut conn, ME, &[], &[], &naps, &[stage], 0).unwrap();
+    assert_eq!(day_stages(&conn, ME, "2026-10-05").unwrap(), []);
+}
+
 #[test]
 fn import_drops_distance_on_non_distance_types() {
     let mut conn = memory();
@@ -4857,6 +4884,43 @@ fn stored_day_weights_are_picked_again_once_per_rule() {
     assert_eq!(kept, [("2026-10-10".to_owned(), 76.2)]);
     // Once per rule version.
     assert!(derived_current(&mut conn, Some(&tz), 6).is_empty());
+}
+
+// A database whose naps were made by night rule 4 (stages dropped) gains
+// them from the raw sessions, apart from the night's.
+#[test]
+fn night_rule_5_gives_stored_naps_their_stages() {
+    let tz = TimeZone::UTC;
+    let mut conn = memory();
+    conn.execute(
+        "INSERT INTO health_record (profile_id, source, kind, record_id, day, data, received_at)
+         VALUES (1, 'health_connect', 'SleepSession', 'n1', '2026-10-13', ?1, 0)",
+        params![
+            r#"{"start_time":"2026-10-13T13:00:00Z","end_time":"2026-10-13T14:00:00Z","stages":[
+                {"start_time":"2026-10-13T13:00:00Z","end_time":"2026-10-13T13:10:00Z","type":1},
+                {"start_time":"2026-10-13T13:10:00Z","end_time":"2026-10-13T14:00:00Z","type":4}]}"#
+        ],
+    )
+    .unwrap();
+    conn.execute_batch(
+        "INSERT INTO nap (profile_id, day, start_at, end_at, source, source_key, asleep_min)
+         VALUES (1, '2026-10-13', '2026-10-13T13:00:00Z', '2026-10-13T14:00:00Z',
+                 'health_connect', 'n1', 50);
+         INSERT OR REPLACE INTO meta (key, value) VALUES ('night_rule_version', 4);",
+    )
+    .unwrap();
+    assert!(derived_current(&mut conn, Some(&tz), 0).contains_key("night_rule_version"));
+    let day = "2026-10-13";
+    let naps = with_stages(
+        &conn,
+        ME,
+        day,
+        nap_list(&conn, ME, Some(day), Some(day)).unwrap(),
+    )
+    .unwrap();
+    let kinds: Vec<SleepStageKind> = naps[0].stages.iter().map(|s| s.stage).collect();
+    assert_eq!(kinds, [SleepStageKind::Awake, SleepStageKind::Light]);
+    assert_eq!(day_stages(&conn, ME, day).unwrap(), []);
 }
 
 #[test]

@@ -1064,7 +1064,7 @@ pub fn day_view(
         device_day: device_day.days.pop(),
         resting: device_day.resting.pop().map(|r| r.resting),
         // The naps the device-day read counted in its sleep: read once.
-        naps: device_day.naps,
+        naps: super::with_stages(conn, pid, day, device_day.naps)?,
         stages: super::day_stages(conn, pid, day)?,
         photos: super::photo_list(conn, pid, day)?,
         pending_activities: super::pending_activity_list(conn, pid, Some(day))?,

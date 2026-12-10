@@ -2047,6 +2047,52 @@ async fn workout_steps_are_validated_with_their_position() {
     }
 }
 
+// An all-out step asks for max in place of a number: the exercise's
+// measure says whether reps or seconds are counted.
+#[tokio::test]
+async fn a_max_step_stands_in_for_reps_or_seconds() {
+    let app = app();
+    let pull = base(&app, "Pull-up").await;
+    let plank = base(&app, "Low plank").await;
+    let steps = json!([
+        { "kind": "exercise", "exercise_id": pull, "max": true },
+        { "kind": "exercise", "exercise_id": plank, "max": true },
+        { "kind": "exercise", "exercise_id": pull, "reps": 5 }]);
+    let (status, made) = call(
+        &app,
+        "POST",
+        "/api/workouts",
+        Some(json!({ "name": "Test day", "steps": steps })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    assert_eq!(made["steps"], steps);
+    for (step, message) in [
+        (
+            json!({ "kind": "exercise", "exercise_id": pull, "max": true, "reps": 5 }),
+            "Step 1: give max or a number, not both",
+        ),
+        (
+            json!({ "kind": "exercise", "exercise_id": plank, "max": true, "seconds": 30 }),
+            "Step 1: give max or a number, not both",
+        ),
+        (
+            json!({ "kind": "exercise", "exercise_id": pull, "max": false }),
+            "Step 1: give reps or seconds",
+        ),
+    ] {
+        let (status, err) = call(
+            &app,
+            "POST",
+            "/api/workouts",
+            Some(json!({ "name": "W", "steps": [step] })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{step}");
+        assert_eq!(err["error"], message, "{step}");
+    }
+}
+
 // A name alone is a note: the name says it, a blank text is none.
 #[tokio::test]
 async fn a_named_note_needs_no_text() {

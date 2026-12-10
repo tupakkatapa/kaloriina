@@ -187,6 +187,8 @@ pub enum ExportedStep {
         kg: Option<f64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         side: Option<Side>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        max: bool,
     },
     Rest {
         seconds: u32,
@@ -220,12 +222,14 @@ impl ExportedStep {
                     seconds,
                     kg,
                     side,
+                    max,
                 } => Self::Exercise {
                     exercise: reference(*exercise_id),
                     reps: *reps,
                     seconds: *seconds,
                     kg: *kg,
                     side: *side,
+                    max: *max,
                 },
                 Step::Rest { seconds } => Self::Rest { seconds: *seconds },
                 Step::Repeat {
@@ -262,6 +266,7 @@ impl ExportedStep {
                         seconds,
                         kg,
                         side,
+                        max,
                     } => Step::Exercise {
                         exercise_id: *ids
                             .get(exercise.as_str())
@@ -270,6 +275,7 @@ impl ExportedStep {
                         seconds: *seconds,
                         kg: *kg,
                         side: *side,
+                        max: *max,
                     },
                     Self::Rest { seconds } => Step::Rest { seconds: *seconds },
                     Self::Repeat {

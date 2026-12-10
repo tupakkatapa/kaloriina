@@ -2,7 +2,8 @@
 // step to its exercise, estimates, search, and the order the run screen walks.
 // `node --test` covers all of it.
 //
-// A step is `{kind: "exercise", exercise_id, reps | seconds, kg?, side?}`,
+// A step is `{kind: "exercise", exercise_id, reps | seconds | max, kg?,
+// side?}` (`max: true`: all out, counted as its exercise is measured),
 // `{kind: "rest", seconds}`, `{kind: "repeat", times, every?, name?,
 // steps}` or `{kind: "note", name?, text?}` (a name, words to read, or
 // both: never run or counted); with `every` (EMOM) each round
@@ -147,22 +148,27 @@ export const replaceAt = (steps, path, step) =>
 
 const unilateral = (e) => e.laterality === "unilateral";
 
+// Whether an exercise step is held for a time: a timed one, or a max one of
+// an exercise measured in time.
+export const holds = (s, e) =>
+  Boolean(s.seconds) || (Boolean(s.max) && e?.measure === "time");
+
 // Whether a step not given a side is done on each side: a one-sided
 // exercise, or an alternating one counted in reps (8 means 8 a side). An
 // alternating hold (high knees, bear crawl) is one block of time.
 const eachSide = (s, e) =>
   !s.side &&
   !!e &&
-  (unilateral(e) || (e.laterality === "alternating" && !s.seconds));
+  (unilateral(e) || (e.laterality === "alternating" && !holds(s, e)));
 
 // What's wrong with a step for its exercise, or null. The server applies the
 // same rules (`step_fits` in src/model/workout.rs);
 // tests/fixtures/step-cases.json holds the cases both must agree on.
 export function stepError(exercise, step) {
   const { name, measure, load = "optional" } = exercise;
-  if (measure === "reps" && step.reps === undefined)
+  if (measure === "reps" && step.reps === undefined && !step.max)
     return `${name} is done for reps`;
-  if (measure === "time" && step.seconds === undefined)
+  if (measure === "time" && step.seconds === undefined && !step.max)
     return `${name} is done for a time`;
   if (load === "none" && step.kg !== undefined)
     return `${name} takes no weight`;
@@ -174,12 +180,13 @@ export function stepError(exercise, step) {
 }
 
 // `step` made to fit `exercise`: reps or seconds as it's measured (keeping
-// the amount when it can), and no weight or side it can't take. `dropped`
+// the amount when it can, max as max), and no weight or side it can't take. `dropped`
 // names what was lost, so the editor can say so.
 export function fit(exercise, step = {}) {
   const next = { kind: "exercise", exercise_id: exercise.id };
   const dropped = [];
-  if (exercise.measure === "time") next.seconds = step.seconds ?? 30;
+  if (step.max) next.max = true;
+  else if (exercise.measure === "time") next.seconds = step.seconds ?? 30;
   else next.reps = step.reps ?? 10;
   if (step.kg !== undefined) {
     if ((exercise.load ?? "optional") === "none") dropped.push("weight");
@@ -214,9 +221,11 @@ export const repeatText = (step) =>
     .filter(Boolean)
     .join(" · ");
 
-// "× 8" or "45 s".
-export const amount = (step) =>
-  step.seconds ? clock(step.seconds) : `× ${step.reps}`;
+// "× 8", "45 s" or "max".
+export const amount = (step) => {
+  if (step.max) return "max";
+  return step.seconds ? clock(step.seconds) : `× ${step.reps}`;
+};
 
 // What a step adds to its exercise: "left · 20 kg", "each side" for a
 // one-sided exercise done on both, "each side, alternating" for reps
@@ -232,8 +241,9 @@ export function details(step, exercise) {
   return [side, step.kg ? loadText(step.kg) : null].filter(Boolean).join(" · ");
 }
 
-// Seconds per rep, for the time estimate.
+// Seconds per rep, and of an all-out set, for the time estimate.
 const SECONDS_PER_REP = 3;
+const MAX_SECONDS = 60;
 
 const joined = (parts) => parts.filter(Boolean).join(" · ");
 
@@ -247,7 +257,7 @@ export const STEP_KINDS = {
   exercise: {
     title: (s, e) => e?.name ?? `Exercise ${s.exercise_id}`,
     line: (s, e) =>
-      joined([s.reps || s.seconds ? amount(s) : "", details(s, e)]),
+      joined([s.reps || s.seconds || s.max ? amount(s) : "", details(s, e)]),
     describe: (s, e) =>
       joined([
         `${e?.name ?? `exercise ${s.exercise_id}`} ${amount(s)}`,
@@ -255,7 +265,8 @@ export const STEP_KINDS = {
       ]),
     sets: 1,
     seconds: (s, e) =>
-      (eachSide(s, e) ? 2 : 1) * (s.seconds || (s.reps || 0) * SECONDS_PER_REP),
+      (eachSide(s, e) ? 2 : 1) *
+      (s.max ? MAX_SECONDS : s.seconds || (s.reps || 0) * SECONDS_PER_REP),
     problem: (s, e) => {
       if (!e) return `unknown exercise ${s.exercise_id}`;
       if (s.reps === 0 || s.seconds === 0) return `${e.name} needs more than 0`;
@@ -349,7 +360,7 @@ function inOrder(steps, exercises, within = []) {
       }).flat();
     const round = within.join(" · ");
     const e = exercises.get(s.exercise_id);
-    if (s.kind === "exercise" && s.seconds && !s.side && e && unilateral(e))
+    if (s.kind === "exercise" && holds(s, e) && !s.side && e && unilateral(e))
       return [
         { ...s, side: "left", round },
         { kind: "rest", seconds: SWITCH_SECONDS, label: "Switch sides", round },
@@ -379,13 +390,15 @@ export function fingerprint(run) {
   // read back unsigned for the text.
   const hash = new Int32Array(1);
   for (const c of JSON.stringify(
-    run.map(({ kind, exercise_id, reps, seconds, kg, side }) => [
+    run.map(({ kind, exercise_id, reps, seconds, kg, side, max }) => [
       kind,
       exercise_id,
       reps,
       seconds,
       kg,
       side,
+      // Only where set: a run kept by an earlier build still matches.
+      ...(max ? [max] : []),
     ]),
   ))
     hash[0] = Math.imul(hash[0], 31) + c.codePointAt(0);

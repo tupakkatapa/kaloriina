@@ -11,8 +11,10 @@ text_enum! {
     }
 }
 
-/// One step of a workout: an exercise done for reps or for seconds (optionally
-/// with a weight, and on one side if it's one-sided), a rest, or a repeat doing
+/// One step of a workout: an exercise done for reps or for seconds, or all
+/// out (`max`: as many reps or as long as you can, counted as the exercise is
+/// measured), optionally with a weight, and on one side if it's one-sided; a
+/// rest, or a repeat doing
 /// its steps a number of times (with `every`, a round takes that many seconds:
 /// the run pads each round out, EMOM style), or a note (a name, words to read
 /// where it stands, or both: never run, timed or counted). Stored as JSON as
@@ -31,6 +33,8 @@ pub enum Step {
         kg: Option<f64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         side: Option<Side>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        max: bool,
     },
     Rest {
         seconds: u32,
@@ -186,11 +190,18 @@ pub(super) fn check_steps(steps: &mut [Step], parent: &str, depth: usize) -> Res
         let seconds_ok = |s: u32| (1..=STEP_SECONDS_MAX).contains(&s);
         match step {
             Step::Exercise {
-                reps, seconds, kg, ..
+                reps,
+                seconds,
+                kg,
+                max,
+                ..
             } => {
-                match (reps.is_some(), seconds.is_some()) {
-                    (true, true) => return Err(here("give reps or seconds, not both")),
-                    (false, false) => return Err(here("give reps or seconds")),
+                match (*max, reps.is_some(), seconds.is_some()) {
+                    (true, true, _) | (true, _, true) => {
+                        return Err(here("give max or a number, not both"));
+                    }
+                    (false, true, true) => return Err(here("give reps or seconds, not both")),
+                    (false, false, false) => return Err(here("give reps or seconds")),
                     _ => {}
                 }
                 if reps.is_some_and(|r| !(1..=REPS_MAX).contains(&r)) {
@@ -272,14 +283,31 @@ pub(super) fn run_length(steps: &[Step]) -> u64 {
         .sum()
 }
 
+/// What an exercise step counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Counted {
+    Reps,
+    Seconds,
+    /// All out: counted as the exercise is measured.
+    Max,
+}
+
 /// An exercise step, where it is and what it asks for.
 pub struct ExerciseStep {
     /// "2.3", as in error messages.
     pub at: String,
     pub exercise_id: i64,
-    pub for_reps: bool,
+    pub counts: Counted,
     pub weighted: bool,
     pub sided: bool,
+}
+
+fn counted(max: bool, reps: bool) -> Counted {
+    match (max, reps) {
+        (true, _) => Counted::Max,
+        (false, true) => Counted::Reps,
+        (false, false) => Counted::Seconds,
+    }
 }
 
 /// Every exercise step, depth first, in order.
@@ -293,11 +321,12 @@ pub fn exercise_steps(steps: &[Step]) -> Vec<ExerciseStep> {
                     reps,
                     kg,
                     side,
+                    max,
                     ..
                 } => out.push(ExerciseStep {
                     at: position(parent, i),
                     exercise_id: *exercise_id,
-                    for_reps: reps.is_some(),
+                    counts: counted(*max, reps.is_some()),
                     weighted: kg.is_some(),
                     sided: side.is_some(),
                 }),
@@ -312,7 +341,7 @@ pub fn exercise_steps(steps: &[Step]) -> Vec<ExerciseStep> {
 }
 
 /// Whether a step fits its exercise: reps or seconds as the exercise is
-/// measured, a weight only if it takes one (always, if it needs one), a side
+/// measured (a max step fits either), a weight only if it takes one (always, if it needs one), a side
 /// only if it's one-sided. The web editor applies the same rules (`stepError`
 /// in web/workouts.mjs); tests/fixtures/step-cases.json holds the cases both
 /// must agree on.
@@ -321,9 +350,9 @@ pub fn exercise_steps(steps: &[Step]) -> Vec<ExerciseStep> {
 /// The first rule the step breaks, in the user's words.
 pub fn step_fits(exercise: &Exercise, step: &ExerciseStep) -> Result<(), String> {
     let name = &exercise.name;
-    match (exercise.measure, step.for_reps) {
-        (Measure::Reps, false) => return Err(format!("{name} is done for reps")),
-        (Measure::Time, true) => return Err(format!("{name} is done for a time")),
+    match (exercise.measure, step.counts) {
+        (Measure::Reps, Counted::Seconds) => return Err(format!("{name} is done for reps")),
+        (Measure::Time, Counted::Reps) => return Err(format!("{name} is done for a time")),
         _ => {}
     }
     match (
@@ -365,6 +394,8 @@ mod step_rule_tests {
         reps: Option<u32>,
         kg: Option<f64>,
         side: Option<Side>,
+        #[serde(default)]
+        max: bool,
     }
 
     #[test]
@@ -388,7 +419,7 @@ mod step_rule_tests {
             let step = ExerciseStep {
                 at: "1".into(),
                 exercise_id: 1,
-                for_reps: case.step.reps.is_some(),
+                counts: counted(case.step.max, case.step.reps.is_some()),
                 weighted: case.step.kg.is_some(),
                 sided: case.step.side.is_some(),
             };

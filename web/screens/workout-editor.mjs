@@ -139,6 +139,32 @@ function exercisePanel(ed, path, step, e, refresh) {
   };
   const timed = e?.measure === "time";
   const load = e?.load ?? "optional";
+  // Max (all out) stands in for the number; cleared, the number comes back
+  // as the exercise counts (`fit`).
+  const max = h(
+    "label",
+    { class: "check" },
+    h("input", {
+      type: "checkbox",
+      "aria-label": `Step ${stepNo} max`,
+      checked: Boolean(step.max),
+      onchange: (ev) => {
+        const rest = { ...step };
+        for (const k of ["max", "reps", "seconds"]) delete rest[k];
+        const next = ev.target.checked
+          ? { ...rest, max: true }
+          : e
+            ? fit(e, rest).step
+            : rest;
+        ed.open(path);
+        ed.change(
+          { steps: replaceAt(ed.steps(), path, next), path },
+          { target: `[aria-label="Step ${stepNo} max"]` },
+        );
+      },
+    }),
+    " Max",
+  );
   return [
     h(
       "div",
@@ -166,29 +192,32 @@ function exercisePanel(ed, path, step, e, refresh) {
     h(
       "div",
       { class: "row step-fields" },
-      timed
-        ? field(
-            "Time (s)",
-            fieldInput(
-              step,
-              "seconds",
-              `Step ${stepNo} seconds`,
-              { max: meta.limits.step_seconds },
-              refresh,
+      max,
+      step.max
+        ? null
+        : timed
+          ? field(
+              "Time (s)",
+              fieldInput(
+                step,
+                "seconds",
+                `Step ${stepNo} seconds`,
+                { max: meta.limits.step_seconds },
+                refresh,
+              ),
+              { inline: true },
+            )
+          : field(
+              "Reps",
+              fieldInput(
+                step,
+                "reps",
+                `Step ${stepNo} reps`,
+                { max: meta.limits.reps },
+                refresh,
+              ),
+              { inline: true },
             ),
-            { inline: true },
-          )
-        : field(
-            "Reps",
-            fieldInput(
-              step,
-              "reps",
-              `Step ${stepNo} reps`,
-              { max: meta.limits.reps },
-              refresh,
-            ),
-            { inline: true },
-          ),
       load === "none"
         ? null
         : field(

@@ -304,6 +304,47 @@ test("alternating reps count per side; an alternating hold is one block", () => 
   assert.equal(estimate([ex(6, { seconds: 60 })], exercises).minutes, 1);
 });
 
+test("a max step: read as max, counted as its exercise is measured", () => {
+  const pull = ex(1, { max: true });
+  assert.equal(amount(pull), "max");
+  assert.equal(describe(pull, exercises), "Pull-up max");
+  assert.equal(STEP_KINDS.exercise.line(pull, exercises.get(1)), "max");
+  assert.equal(STEP_KINDS.exercise.problem(pull, exercises.get(1)), null);
+  // A one-sided max hold is done on each side, as a timed one is; an
+  // alternating max hold is one block, alternating max reps count a side.
+  assert.deepEqual(
+    unroll([ex(3, { max: true })], exercises).map(
+      (s) => `${s.exercise_id ?? "rest"}${s.side ? `:${s.side}` : ""}`,
+    ),
+    ["3:left", "rest", "3:right"],
+  );
+  assert.equal(details({ max: true }, exercises.get(6)), "");
+  assert.equal(
+    details({ max: true }, exercises.get(5)),
+    "each side, alternating",
+  );
+  // About a minute of work, a side where it's done on each.
+  assert.equal(estimate([pull], exercises).minutes, 1);
+  assert.equal(estimate([ex(3, { max: true })], exercises).minutes, 2);
+  // Fitted to another exercise it stays max, measured that one's way.
+  assert.deepEqual(fit(exercises.get(3), { max: true, kg: 5 }).step, {
+    kind: "exercise",
+    exercise_id: 3,
+    max: true,
+    kg: 5,
+  });
+  assert.deepEqual(fit(exercises.get(1), { reps: 8 }).step, {
+    kind: "exercise",
+    exercise_id: 1,
+    reps: 8,
+  });
+  // A max step is another run than one with a number.
+  assert.notEqual(
+    fingerprint(unroll([pull], exercises)),
+    fingerprint(unroll([ex(1, {})], exercises)),
+  );
+});
+
 test("a run's fingerprint changes with its steps, not with their order of keys", () => {
   const run = unroll(sample(), exercises);
   assert.equal(fingerprint(run), fingerprint(unroll(sample(), exercises)));

@@ -24,6 +24,10 @@ Breaking: meals are gone, each one becomes a recipe (database 70 → 75; from 0.
 - Activity offers the workout to start again: today's planned one, else the last one done; the two done before it each have a Start under it
 - AMOLED theme; the system bars follow the theme, black under AMOLED
 - Space is Done on a workout run
+- A max step in a workout: all out, as many reps or as long as you can
+  - Set and cleared in the workout editor; the step's `max: true` stands in for reps or seconds
+  - The run shows your last time and your best; reps start at last time's most, a hold counts up until Done
+  - The result saves as a set and counts for Records
 - An evening check-in prompt and a weigh-in reminder, with Settings → Reminders to turn them off
 - `--db` reads `KALORIINA_DB`; on NixOS, `kaloriina` uses the service's database as the service user
 - One-off items: "One-off item" on a group's Add screen (or "Add … as a one-off" after a search)

@@ -118,5 +118,45 @@
     "exercise": { "name": "Mine", "measure": "reps" },
     "step": { "reps": 5, "side": "left" },
     "error": "Mine has no sides"
+  },
+  {
+    "exercise": {
+      "name": "Pull-up",
+      "measure": "reps",
+      "load": "optional",
+      "laterality": "bilateral"
+    },
+    "step": { "max": true },
+    "error": null
+  },
+  {
+    "exercise": {
+      "name": "Pull-up",
+      "measure": "reps",
+      "load": "optional",
+      "laterality": "bilateral"
+    },
+    "step": { "max": true, "kg": 10 },
+    "error": null
+  },
+  {
+    "exercise": {
+      "name": "Low plank",
+      "measure": "time",
+      "load": "none",
+      "laterality": "bilateral"
+    },
+    "step": { "max": true },
+    "error": null
+  },
+  {
+    "exercise": {
+      "name": "Low plank",
+      "measure": "time",
+      "load": "none",
+      "laterality": "bilateral"
+    },
+    "step": { "max": true, "kg": 5 },
+    "error": "Low plank takes no weight"
   }
 ]

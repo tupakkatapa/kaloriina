@@ -1665,7 +1665,8 @@ async fn populate_rest(app: &Router) {
             { "kind": "repeat", "name": "Core", "times": 2, "every": 90, "steps": [
                 { "kind": "note", "name": "Cue", "text": "Hips level." },
                 { "kind": "exercise", "exercise_id": plank, "seconds": 45 },
-                { "kind": "note", "name": "Breathe out" }] }] }),
+                { "kind": "note", "name": "Breathe out" }] },
+            { "kind": "exercise", "exercise_id": pull, "max": true }] }),
     )
     .await;
     ok(
@@ -1841,6 +1842,8 @@ async fn round_trip_is_lossless_for_every_exported_column() {
         upper["steps"][2]["steps"][2],
         json!({ "kind": "note", "name": "Breathe out" })
     );
+    // An all-out step travels as one.
+    assert_eq!(upper["steps"][3]["max"], true, "{upper}");
     let before = snapshot(&app, 1).await;
     delete_profile(&app, 1).await;
     let (status, profile) = import_restore(&app, &file).await;
@@ -1873,6 +1876,7 @@ async fn round_trip_is_lossless_for_every_exported_column() {
         made["steps"][2]["steps"][2], upper["steps"][2]["steps"][2],
         "{made}"
     );
+    assert_eq!(made["steps"][3]["max"], true, "{made}");
 }
 
 #[tokio::test]

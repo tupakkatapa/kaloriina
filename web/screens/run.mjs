@@ -38,10 +38,13 @@ import {
   exerciseIds,
   fingerprint,
   harder,
+  holds,
   lastTime,
   lastTimeText,
   library,
   newRecords,
+  records,
+  setText,
   swapExercise,
   unroll,
 } from "../workouts.mjs";
@@ -193,7 +196,9 @@ async function historyOf(ids) {
 
 // Goes through a workout step by step: reps wait for Done (− / + record
 // what you actually did, and the weight used can change), rests and timed
-// steps count down by themselves and beep their last 3 seconds. Finish
+// steps count down by themselves and beep their last 3 seconds. A max step
+// shows your best: its reps start at last time's most, its hold counts up
+// until Done. Finish
 // ends early with what was done. Progress is kept on the device, so a
 // reload, a detour or a killed app resumes — only for the same steps: an
 // edited workout starts over. Leaving doesn't ask: it keeps running, and
@@ -257,6 +262,16 @@ export async function workoutRun(id, params) {
   let lock = null;
   const step = () => steps[state.at];
   const done = () => state.done[state.at];
+  // Whether step `s` is a max hold: it counts up, not down.
+  const up = (s) =>
+    s?.kind === "exercise" && s.max && holds(s, byId.get(s.exercise_id));
+  // The reps a step starts at: its own, or for a max step last time's most.
+  const target = (s) =>
+    s.reps ??
+    Math.max(
+      0,
+      ...(lastTime(history, s.exercise_id)?.sets ?? []).map((x) => x.reps ?? 0),
+    );
 
   // A note of the workout's, above the step after it (workouts.mjs unroll).
   const note = h("p", { class: "run-note" });
@@ -265,7 +280,8 @@ export async function workoutRun(id, params) {
   const extra = h("p", { class: "run-extra" });
   const amountText = h("p", { class: "run-amount" });
   const last = h("p", { class: "muted run-last" });
-  const reps = () => done().reps ?? step().reps;
+  const best = h("p", { class: "muted run-best" });
+  const reps = () => done().reps ?? target(step());
   const changeReps = (by) => {
     done().reps = Math.max(0, reps() + by);
     amountText.textContent = `× ${reps()}`;
@@ -321,18 +337,22 @@ export async function workoutRun(id, params) {
     fn();
   };
 
-  const remaining = () =>
-    paused ? left : Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+  // Seconds left, or for a max hold seconds held (`deadline` is its start).
+  const remaining = () => {
+    if (paused) return left;
+    const s = (deadline - Date.now()) / 1000;
+    return up(step()) ? Math.floor(-s) : Math.max(0, Math.ceil(s));
+  };
   // Leaving a step records it: a timed one the seconds actually held (all
   // of them when it ran out), only when held at all, never fewer than held
   // before (Back onto it, then Skip).
   const record = () => {
     if (step()?.kind !== "exercise") return;
-    if (step().seconds) {
-      const held = step().seconds - remaining();
+    if (step().seconds || up(step())) {
+      const held = up(step()) ? remaining() : step().seconds - remaining();
       if (held <= 0) return;
       done().seconds = Math.max(done().seconds ?? 0, held);
-    } else done().reps ??= step().reps;
+    } else done().reps ??= target(step());
     done().reached = true;
   };
   const finish = () => {
@@ -356,7 +376,7 @@ export async function workoutRun(id, params) {
       type: "button",
       onclick: tap(() => {
         if (paused) {
-          deadline = Date.now() + left * 1000;
+          deadline = Date.now() + (up(step()) ? -left : left) * 1000;
           paused = false;
           pause.textContent = "Pause";
         } else {
@@ -394,7 +414,7 @@ export async function workoutRun(id, params) {
           })
         ) {
           // Seconds already held count; a reps step not marked Done doesn't.
-          if (step()?.seconds) record();
+          if (step()?.seconds || up(step())) record();
           finish();
         }
       }),
@@ -412,6 +432,7 @@ export async function workoutRun(id, params) {
     h("div", { class: "run-amount-row" }, fewer, amountText, more),
     weightRow,
     last,
+    best,
     next,
     h("div", { class: "actions run-controls" }, back, pause, doneButton),
     // The workout's notes, folded on every step: open them when wanted.
@@ -420,14 +441,15 @@ export async function workoutRun(id, params) {
   );
 
   const tick = () => {
-    if (!timed(step()) || paused) return;
+    const counting = up(step());
+    if ((!timed(step()) && !counting) || paused) return;
     const s = remaining();
     if (s !== shown) {
       shown = s;
       amountText.textContent = countdown(s);
-      if (s > 0 && s <= 3) beep();
+      if (!counting && s > 0 && s <= 3) beep();
     }
-    if (s === 0) {
+    if (s === 0 && !counting) {
       beep(400, 660);
       navigator.vibrate?.(300);
       record();
@@ -493,18 +515,31 @@ export async function workoutRun(id, params) {
       { rest: "Rest", pad: "Next round" }[s.kind] ??
       e?.name ??
       "Exercise";
-    extra.textContent = s.kind === "exercise" ? capitalized(details(s, e)) : "";
+    extra.textContent =
+      s.kind === "exercise"
+        ? capitalized(
+            [s.max ? "max" : "", details(s, e)].filter(Boolean).join(" · "),
+          )
+        : "";
     if (s.seconds) deadline = Date.now() + s.seconds * 1000;
+    if (up(s)) deadline = Date.now();
     // An EMOM round ends `every` seconds after its first step began.
     if (s.kind === "pad")
       deadline =
         (state.shownAt[state.at - s.steps] ?? Date.now()) + s.every * 1000;
-    amountText.textContent = s.reps ? `× ${reps()}` : countdown(remaining());
+    const forReps = s.kind === "exercise" && !holds(s, e);
+    amountText.textContent = forReps ? `× ${reps()}` : countdown(remaining());
     const before = s.kind === "exercise" && lastTime(history, s.exercise_id);
     last.textContent = before
       ? `Last time (${pretty(before.day)}): ${lastTimeText(before)}`
       : "";
-    fewer.hidden = more.hidden = !s.reps;
+    const top =
+      s.max && records(history, s.exercise_id)[forReps ? "reps" : "seconds"];
+    best.textContent = top
+      ? `Best (${pretty(top.day)}): ${setText(top.set)}`
+      : "";
+    best.hidden = !top;
+    fewer.hidden = more.hidden = !forReps;
     // The weight used, where the exercise takes one.
     const weighted =
       s.kind === "exercise" && (e?.load ?? "optional") !== "none";
@@ -517,7 +552,7 @@ export async function workoutRun(id, params) {
       : s.notesAfter
         ? `Next: ${noteText({ notes: s.notesAfter })}`
         : "Last step";
-    pause.hidden = !timed(s);
+    pause.hidden = !timed(s) && !up(s);
     pause.textContent = "Pause";
     doneButton.textContent = timed(s) ? "Skip" : "Done";
     back.disabled = state.at === 0;
@@ -590,7 +625,8 @@ function readyForHarder(run, state, exercises) {
   const byId = new Map(exercises.map((e) => [e.id, e]));
   const hit = new Map();
   for (const [i, s] of run.entries()) {
-    if (s.kind !== "exercise") continue;
+    // A max step has no target to hit.
+    if (s.kind !== "exercise" || s.max) continue;
     const d = state.done[i];
     const ok =
       d.reached && (s.seconds ? d.seconds >= s.seconds : d.reps >= s.reps);
@@ -617,7 +653,7 @@ function finishScreen({ workout, run, exercises, history, state, keep }) {
       {
         exercise_id: s.exercise_id,
         name: byId.get(s.exercise_id)?.name ?? "Exercise",
-        ...(s.seconds
+        ...(holds(s, byId.get(s.exercise_id))
           ? { seconds: d.seconds ?? s.seconds }
           : { reps: d.reps ?? s.reps }),
         ...(weight ? { kg: weight } : {}),
@@ -770,7 +806,7 @@ function finishScreen({ workout, run, exercises, history, state, keep }) {
     after: (activity) => href.day(activity.day),
     saved: (s) => {
       const { chosen, queued, swapped } = outcome;
-      const records = newRecords(history, s);
+      const beaten = newRecords(history, s);
       const message = [
         `Saved ${s.name} to ${pretty(s.day)}`,
         swapped
@@ -779,8 +815,8 @@ function finishScreen({ workout, run, exercises, history, state, keep }) {
         queued && chosen.length > 0
           ? "Saved in this browser; change the workout when online"
           : null,
-        records.length > 0
-          ? `New record${records.length > 1 ? "s" : ""}: ${records.map((x) => describeSet(x)).join(", ")}`
+        beaten.length > 0
+          ? `New record${beaten.length > 1 ? "s" : ""}: ${beaten.map((x) => describeSet(x)).join(", ")}`
           : null,
       ]
         .filter(Boolean)

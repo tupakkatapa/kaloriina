@@ -626,3 +626,112 @@ test("a run opens offline once its workout was read: no last time, no error", as
   await expect(page.locator(".run-where")).toHaveText("Step 1 of 1");
   await expect(page.locator(".run-last")).toHaveText("");
 });
+
+test("a max step is set and cleared in the editor, its number back as the exercise counts", async ({
+  page,
+  request,
+}, testInfo) => {
+  const { tag } = unique(72, testInfo);
+  const id = await exerciseIds(request);
+  const w = await workout(request, {
+    name: `Test day ${tag}`,
+    steps: [{ kind: "exercise", exercise_id: id("Pull-up"), reps: 8 }],
+  });
+  await ownProfile(page, request, `Max ${tag}`);
+  await page.goto(`/#/workout/${w.id}/edit`);
+  await page.locator('[data-path="0"] > .step-head summary').click();
+  const max = page.getByRole("checkbox", { name: "Step 1 max" });
+  const reps = page.getByLabel("Step 1 reps");
+  await max.check();
+  await expect(reps).toBeHidden();
+  await expect(page.locator('[data-path="0"] .muted').first()).toHaveText(
+    "max",
+  );
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(toast(page)).toContainText(`Saved Test day ${tag}`);
+  await expect
+    .poll(async () => (await getJson(request, `/api/workouts/${w.id}`)).steps)
+    .toEqual([{ kind: "exercise", exercise_id: id("Pull-up"), max: true }]);
+
+  await page.goto(`/#/workout/${w.id}/edit`);
+  await page.locator('[data-path="0"] > .step-head summary').click();
+  await expect(max).toBeChecked();
+  await max.uncheck();
+  await expect(reps).toHaveValue("10");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(toast(page)).toContainText(`Saved Test day ${tag}`);
+  await expect
+    .poll(async () => (await getJson(request, `/api/workouts/${w.id}`)).steps)
+    .toEqual([{ kind: "exercise", exercise_id: id("Pull-up"), reps: 10 }]);
+});
+
+test("a max step shows Max, last time and best; reps start at the last result, a hold counts up", async ({
+  page,
+  request,
+}, testInfo) => {
+  await fixedToday(page);
+  const { tag } = unique(65, testInfo);
+  const id = await exerciseIds(request);
+  const pull = { exercise_id: id("Pull-up"), name: "Pull-up" };
+  const plank = { exercise_id: id("Plank"), name: "Plank" };
+  const w = await workout(request, {
+    name: `Test day ${tag}`,
+    steps: [
+      { kind: "exercise", exercise_id: pull.exercise_id, max: true },
+      { kind: "exercise", exercise_id: plank.exercise_id, max: true },
+    ],
+  });
+  const pid = await ownProfile(page, request, `Max ${tag}`);
+  await session(request, pid, {
+    day: shift(todayInApp(), -9),
+    name: "Old",
+    minutes: 10,
+    sets: [{ ...pull, reps: 12 }],
+  });
+  await session(request, pid, {
+    day: shift(todayInApp(), -2),
+    name: "Last",
+    minutes: 10,
+    sets: [
+      { ...pull, reps: 8 },
+      { ...pull, reps: 10 },
+      { ...plank, seconds: 40 },
+    ],
+  });
+  await page.goto(`/#/workout/${w.id}/run`);
+  const amountText = page.locator(".run-amount");
+  await expect(page.locator(".run-extra")).toHaveText("Max");
+  await expect(page.locator(".run-last")).toHaveText(
+    /^Last time \(.+\): 8, 10 reps$/u,
+  );
+  await expect(page.locator(".run-best")).toHaveText(/^Best \(.+\): 12 reps$/u);
+  await expect(amountText).toHaveText("× 10");
+  await page.getByRole("button", { name: "One rep more" }).click();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+
+  // A max hold counts up until Done; Pause holds it.
+  await expect(page.locator(".run-what")).toHaveText("Plank");
+  await expect(page.locator(".run-best")).toHaveText(/^Best \(.+\): 40\ss$/u);
+  await expect(amountText).toHaveText("0:00");
+  await page.clock.runFor(50_000);
+  await expect(amountText).toHaveText("0:50");
+  await page.getByRole("button", { name: "Pause" }).click();
+  await page.clock.runFor(5000);
+  await expect(amountText).toHaveText("0:50");
+  await page.getByRole("button", { name: "Resume" }).click();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Workout done" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Save to diary" }).click();
+  await expect(toast(page)).toContainText("New record: Plank · 50");
+  const done = (await getJson(request, `/api/profiles/${pid}/activities`)).find(
+    (x) => x.workout_id === w.id,
+  );
+  expect(
+    done.sets.map((x) => [x.name, x.reps ?? null, x.seconds ?? null]),
+  ).toEqual([
+    ["Pull-up", 11, null],
+    ["Plank", null, 50],
+  ]);
+});

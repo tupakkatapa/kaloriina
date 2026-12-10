@@ -201,6 +201,12 @@ function nightLine(night) {
   return h("div", { class: "night" }, line, tip);
 }
 
+// A nap's stage spans as its hypnogram, under its row; null without any.
+export function napLine(stages = []) {
+  const nap = hypnogram(stages);
+  return nap ? h("li", { class: "nap-night" }, nightLine(nap)) : null;
+}
+
 // The Diary's Sleep card (`data`, the Day view): the night's time asleep
 // right of its heading (a day of naps only, theirs); the night as a stepped
 // line, or the stage shares an older app synced, with bedtime and wake-up

@@ -111,6 +111,7 @@ Breaking: meals are gone, each one becomes a recipe (database 70 → 75; from 0.
 - An openScale user name padded with spaces past the length limit lost its text
 - A built-in habit's pattern showed twice on Habits: once from its habit, once from its food
 - A logged food's entry didn't name its brand under its name, as its log screen does
+- A synced or imported nap lost its sleep stages: it now shows its own hypnogram under its row
 
 ## [0.2.0] - 2026-10-17
 

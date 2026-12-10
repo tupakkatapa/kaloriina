@@ -75,7 +75,7 @@ import {
 } from "../ui.mjs";
 import { amountView, repeatFrom } from "./amount-view.mjs";
 import { activityCard } from "./day-activity.mjs";
-import { sleepCard } from "./day-details.mjs";
+import { napLine, sleepCard } from "./day-details.mjs";
 import { logCard, napRows } from "./log.mjs";
 import { waitingSection } from "./outbox.mjs";
 import { runBanner } from "./run.mjs";
@@ -763,7 +763,7 @@ export async function diary(day, params = new URLSearchParams(), ask = false) {
       ),
       targets.length > 0 ? null : targetsHint(),
       groupSections(data, day, select),
-      sleepCard(data, napRows({ day, data })),
+      sleepCard(data, napRows({ day, data }, napLine)),
       activityCard(day, data),
       logCard(day, data, habits, ask),
     ),

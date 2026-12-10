@@ -2807,3 +2807,67 @@ async fn records_name_the_best_step_day() {
         json!({ "day": "2026-10-01", "value": 12_000 })
     );
 }
+
+/// A nap's stages are its own hypnogram: served on the nap, never in the
+/// night's spans.
+#[tokio::test]
+async fn a_staged_nap_carries_its_stages_apart_from_the_night() {
+    let app = app();
+    hc_records(
+        &app,
+        1,
+        json!([
+            hc_sleep(
+                "s-5",
+                "2026-09-04T23:30:00Z",
+                "2026-09-05T06:40:00Z",
+                &[
+                    ("2026-09-04T23:30:00Z", "2026-09-05T03:00:00Z", 4),
+                    ("2026-09-05T03:00:00Z", "2026-09-05T06:40:00Z", 5)
+                ]
+            ),
+            hc_sleep(
+                "n-1",
+                "2026-09-05T18:00:00Z",
+                "2026-09-05T19:00:00Z",
+                &[
+                    ("2026-09-05T18:00:00Z", "2026-09-05T18:10:00Z", 1),
+                    ("2026-09-05T18:10:00Z", "2026-09-05T18:58:00Z", 4),
+                    ("2026-09-05T18:58:00Z", "2026-09-05T19:00:00Z", 6)
+                ]
+            ),
+        ]),
+    )
+    .await;
+    sync(&app, body("2026-09-01", "2026-09-07", &[], &[])).await;
+    let d = day_view(&app, "2026-09-05").await;
+    let spans = |v: &Value| -> Vec<(String, String)> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|s| {
+                (
+                    s["start_at"].as_str().unwrap().to_owned(),
+                    s["stage"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect()
+    };
+    assert_eq!(
+        spans(&d["stages"]),
+        [
+            ("2026-09-04T23:30:00Z".to_owned(), "light".to_owned()),
+            ("2026-09-05T03:00:00Z".to_owned(), "deep".to_owned()),
+        ],
+        "{d}"
+    );
+    assert_eq!(
+        spans(&d["naps"][0]["stages"]),
+        [
+            ("2026-09-05T18:00:00Z".to_owned(), "awake".to_owned()),
+            ("2026-09-05T18:10:00Z".to_owned(), "light".to_owned()),
+            ("2026-09-05T18:58:00Z".to_owned(), "rem".to_owned()),
+        ],
+        "{d}"
+    );
+}

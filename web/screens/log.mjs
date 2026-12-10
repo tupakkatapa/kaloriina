@@ -73,54 +73,57 @@ import { addWater, shownBounds } from "../water.mjs";
 const editButton = (text, onclick, label = null) =>
   result({ onclick, name: text, "aria-label": label });
 
-// The day's naps, "13:00–13:25" over its length: the Sleep card's
-// (diary.mjs), under the night. One logged here has ✕ (Undo logs it
-// again); a synced one is removed where it came from.
-export const napRows = ({ day, data }) =>
+// The day's naps, "13:00–13:25" over its length, each with `under(stages)`
+// after it (a staged one's hypnogram): the Sleep card's (diary.mjs), under
+// the night. One logged here has ✕ (Undo logs it again); a synced one is
+// removed where it came from.
+export const napRows = ({ day, data }, under = () => null) =>
   (data.naps ?? [])
     // A removal waiting to send has taken it already.
     .filter((n) => latest(scoped(`/naps/${n.uid}`))?.method !== "DELETE")
-    .map((n) => {
-      const span = `${clockAt(n.start_at)}–${clockAt(n.end_at)}`;
-      // Its length; asleep too when the device knew less of it asleep.
-      const asleep =
-        isNil(n.asleep_min) || n.asleep_min === n.in_bed_min
-          ? ""
-          : `, ${duration(n.asleep_min)} asleep`;
-      const row = result({
-        cls: "nap",
-        name: span,
-        detail: `${duration(n.in_bed_min)}${asleep}`,
-      });
-      if (n.source !== "hand") return logRow("Nap", row);
-      return logRow(
-        "Nap",
-        row,
-        removeButton(`Remove nap ${span}`, async () => {
-          // Both wait offline: the delete goes by uid, the Undo is a create.
-          const path = scoped(`/naps/${n.uid}`);
-          const label = `Remove nap ${span}`;
-          const del = () =>
-            api("DELETE", path, undefined, { queue: true, label });
-          if (!(await storedOrKept(del, day))) return;
-          await goDay(day);
-          undoable(`Removed the ${duration(n.in_bed_min)} nap`, async () => {
-            const body = {
-              uid: uid(),
-              day,
-              start_at: n.start_at,
-              end_at: n.end_at,
-            };
-            const add = () =>
-              api("POST", scoped("/naps"), body, {
-                queue: true,
-                label: "Nap",
-              });
-            if (await storedOrKept(add, day)) goDay(day);
+    .flatMap((n) => [napRow(day, n), under(n.stages)].filter(Boolean));
+
+// A nap's row on `day`: its span over its length.
+const napRow = (day, n) => {
+  const span = `${clockAt(n.start_at)}–${clockAt(n.end_at)}`;
+  // Its length; asleep too when the device knew less of it asleep.
+  const asleep =
+    isNil(n.asleep_min) || n.asleep_min === n.in_bed_min
+      ? ""
+      : `, ${duration(n.asleep_min)} asleep`;
+  const row = result({
+    cls: "nap",
+    name: span,
+    detail: `${duration(n.in_bed_min)}${asleep}`,
+  });
+  if (n.source !== "hand") return logRow("Nap", row);
+  return logRow(
+    "Nap",
+    row,
+    removeButton(`Remove nap ${span}`, async () => {
+      // Both wait offline: the delete goes by uid, the Undo is a create.
+      const path = scoped(`/naps/${n.uid}`);
+      const label = `Remove nap ${span}`;
+      const del = () => api("DELETE", path, undefined, { queue: true, label });
+      if (!(await storedOrKept(del, day))) return;
+      await goDay(day);
+      undoable(`Removed the ${duration(n.in_bed_min)} nap`, async () => {
+        const body = {
+          uid: uid(),
+          day,
+          start_at: n.start_at,
+          end_at: n.end_at,
+        };
+        const add = () =>
+          api("POST", scoped("/naps"), body, {
+            queue: true,
+            label: "Nap",
           });
-        }),
-      );
-    });
+        if (await storedOrKept(add, day)) goDay(day);
+      });
+    }),
+  );
+};
 
 // Log sheet → Nap: when it began and ended on this device's clock (an end
 // before the start began the day before), sent in UTC with a uid, so it

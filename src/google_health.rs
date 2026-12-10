@@ -41,9 +41,7 @@ use serde::Deserialize;
 
 use crate::db;
 use crate::error::Error;
-use crate::model::sleep::{
-    Night, Sleep, Sleeps, Span, Stage, local, offset, plausible, sleeps, stages_of,
-};
+use crate::model::sleep::{Night, Sleep, Sleeps, Span, Stage, local, offset, plausible, sleeps};
 use crate::model::{
     ACTIVITY_NAME_MAX, ActivityType, DISTANCE_M_MAX, DeviceDay, GOOGLE_HEALTH, HealthRecord,
     IMPORT_KEY_PREFIX, ImportCounts, ImportedWorkout, KCAL_MAX, NapIn, ProfileId, RECORD_KIND_MAX,
@@ -680,13 +678,9 @@ impl Reader<'_, '_> {
     fn finish(mut self) -> Result<(Export, u64), Error> {
         self.flush()?;
         self.settle_nights();
-        let Sleeps {
-            nights,
-            naps,
-            skipped,
-        } = self.nights.take().unwrap_or_default();
-        self.skipped += skipped;
-        let days = self.days(&nights);
+        let made: Sleeps = self.nights.take().unwrap_or_default();
+        self.skipped += made.skipped;
+        let days = self.days(&made.nights);
         let mut workouts: Vec<ImportedWorkout> =
             std::mem::take(&mut self.workouts).into_values().collect();
         workouts.sort_by(|a, b| (&a.start_at, &a.key).cmp(&(&b.start_at, &b.key)));
@@ -694,8 +688,8 @@ impl Reader<'_, '_> {
             Export {
                 days,
                 workouts,
-                naps,
-                stages: stages_of(&nights, StageSource::Import),
+                naps: made.nap_ins(),
+                stages: made.stages(StageSource::Import),
                 skipped: self.skipped,
             },
             self.records,

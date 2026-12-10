@@ -394,6 +394,9 @@ pub struct Nap {
     pub asleep_min: Option<i64>,
     pub source: NapSource,
     pub source_key: Option<String>,
+    /// Its stage spans, as a night's: the Day view's alone.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub stages: Vec<SleepStage>,
 }
 
 /// Whole minutes from `start_at` to `end_at` (RFC 3339), rounded; `None`

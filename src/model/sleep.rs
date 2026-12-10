@@ -183,8 +183,9 @@ fn night(block: &[Sleep], in_bed: i64, tz: &TimeZone) -> Option<(Date, Night)> {
 
 /// The naps a block too short for a night makes: one a session, sessions
 /// that overlap one (keyed by the first, after `prefix`), each on its wake
-/// day; and how many fell on a day that can't be stored.
-fn naps(block: &[Sleep], prefix: &str, tz: &TimeZone, latest: Date) -> (Vec<NapIn>, u64) {
+/// day with its stage spans clipped to it; and how many fell on a day that
+/// can't be stored.
+fn naps(block: &[Sleep], prefix: &str, tz: &TimeZone, latest: Date) -> (Vec<NapBlock>, u64) {
     // (first, the one ending last, the merged span)
     let mut spans: Vec<(&Sleep, &Sleep, Span)> = Vec::new();
     for s in block {
@@ -221,13 +222,24 @@ fn naps(block: &[Sleep], prefix: &str, tz: &TimeZone, latest: Date) -> (Vec<NapI
             (union_minutes(vec![(start, end)]) - union_minutes(awake)).max(0)
         });
         // Under a minute (or none) is no nap.
-        out.extend(checked_nap(NapIn {
-            day: day.to_string(),
-            key: format!("{prefix}{}", first.id),
-            start_at: start.to_string(),
-            end_at: end.to_string(),
-            asleep_min,
-        }));
+        out.extend(
+            checked_nap(NapIn {
+                day: day.to_string(),
+                key: format!("{prefix}{}", first.id),
+                start_at: start.to_string(),
+                end_at: end.to_string(),
+                asleep_min,
+            })
+            .map(|nap| NapBlock {
+                nap,
+                day,
+                stages: stages
+                    .iter()
+                    .map(|&((a, b), st)| ((a, b.min(end)), st))
+                    .filter(|((a, b), _)| b > a)
+                    .collect(),
+            }),
+        );
     }
     (out, skipped)
 }
@@ -279,8 +291,34 @@ fn merge(set: &mut BTreeMap<Timestamp, Timestamp>, (mut start, mut end): Span) {
 #[derive(Default)]
 pub(crate) struct Sleeps {
     pub(crate) nights: Vec<(Date, Night)>,
-    pub(crate) naps: Vec<NapIn>,
+    pub(crate) naps: Vec<NapBlock>,
     pub(crate) skipped: u64,
+}
+
+/// A nap a block makes, with its wake day and its stage spans.
+pub(crate) struct NapBlock {
+    pub(crate) nap: NapIn,
+    pub(crate) day: Date,
+    pub(crate) stages: Vec<(Span, Stage)>,
+}
+
+impl Sleeps {
+    /// Every stage span from `source`: the nights' and the naps'
+    /// ([`stages_of`]).
+    pub(crate) fn stages(&self, source: StageSource) -> Vec<SleepStage> {
+        stages_of(
+            self.nights
+                .iter()
+                .map(|(d, n)| (*d, n.stages.as_slice()))
+                .chain(self.naps.iter().map(|n| (n.day, n.stages.as_slice()))),
+            source,
+        )
+    }
+
+    /// The naps as sent to the database.
+    pub(crate) fn nap_ins(&self) -> Vec<NapIn> {
+        self.naps.iter().map(|n| n.nap.clone()).collect()
+    }
 }
 
 /// A block's minutes in bed: the union of its sessions.
@@ -375,9 +413,12 @@ pub(crate) fn sleeps(sleeps: Vec<Sleep>, prefix: &str, tz: &TimeZone, latest: Da
     out
 }
 
-/// The nights' stage spans from `source`, one per start (overlapping stage
-/// rows of one night).
-pub(crate) fn stages_of(nights: &[(Date, Night)], source: StageSource) -> Vec<SleepStage> {
+/// Each wake day's stage spans from `source`, one per start (overlapping
+/// stage rows of one night).
+fn stages_of<'a>(
+    spans: impl Iterator<Item = (Date, &'a [(Span, Stage)])>,
+    source: StageSource,
+) -> Vec<SleepStage> {
     let kind = |st: Stage| match st {
         Stage::Awake => SleepStageKind::Awake,
         Stage::Light => SleepStageKind::Light,
@@ -385,10 +426,9 @@ pub(crate) fn stages_of(nights: &[(Date, Night)], source: StageSource) -> Vec<Sl
         Stage::Rem => SleepStageKind::Rem,
         Stage::Asleep => SleepStageKind::Unknown,
     };
-    let mut stages: Vec<SleepStage> = nights
-        .iter()
-        .flat_map(|(d, n)| {
-            n.stages.iter().map(move |&((a, b), st)| SleepStage {
+    let mut stages: Vec<SleepStage> = spans
+        .flat_map(|(d, spans)| {
+            spans.iter().map(move |&((a, b), st)| SleepStage {
                 day: d.to_string(),
                 start_at: a.to_string(),
                 end_at: b.to_string(),
@@ -475,18 +515,19 @@ pub fn health_connect_sleeps(records: &[(String, String)], tz: &TimeZone) -> Hea
         .iter()
         .map(|s| local(s.span.1, s.offsets.1, tz).date().to_string())
         .collect();
-    let Sleeps { nights, naps, .. } = sleeps(all, "", tz, day_so_far());
+    let made = sleeps(all, "", tz, day_so_far());
     HealthConnectSleeps {
         days,
-        stages: stages_of(&nights, StageSource::HealthConnect),
-        nights: nights
+        stages: made.stages(StageSource::HealthConnect),
+        naps: made.nap_ins(),
+        nights: made
+            .nights
             .into_iter()
             .map(|(_, n)| {
                 let span = (n.span.0, asleep_end(&n));
                 (n.day, span)
             })
             .collect(),
-        naps,
     }
 }
 
@@ -567,7 +608,7 @@ mod tests {
             let name = &case["name"];
             assert_eq!(serde_json::json!(nights), case["nights"], "{name}");
             let got_naps: Vec<serde_json::Value> = got
-                .naps
+                .nap_ins()
                 .iter()
                 .map(|n| {
                     serde_json::json!({ "key": n.key, "day": n.day,

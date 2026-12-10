@@ -310,7 +310,8 @@ pub fn day_stages(conn: &Connection, pid: ProfileId, day: &str) -> Result<Vec<Sl
 
 /// Each day's night spans that show in `[from, to]` (either end open), by
 /// day: the device's when it has the night or sent spans, else the
-/// import's; an awake tail is cut where it is read ([`awake_tail_cut`]).
+/// import's; a nap's spans are its own ([`nap_list`]); an awake tail is
+/// cut where it is read ([`awake_tail_cut`]).
 fn shown_stages(
     conn: &Connection,
     pid: ProfileId,
@@ -323,9 +324,12 @@ fn shown_stages(
         ))?
         .query_map(params![pid, from, to], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
+    let naps = naps_near(conn, pid, from, to)?;
     let mut by_day: BTreeMap<String, Vec<SleepStage>> = BTreeMap::new();
     for s in sleep_stage_list(conn, pid, from, to)? {
-        by_day.entry(s.day.clone()).or_default().push(s);
+        if !naps.iter().any(|n| in_nap(&s, n)) {
+            by_day.entry(s.day.clone()).or_default().push(s);
+        }
     }
     for (day, all) in &mut by_day {
         let synced = |s: &SleepStage| s.source == StageSource::HealthConnect;
@@ -337,27 +341,60 @@ fn shown_stages(
 }
 
 /// `pid`'s naps that show in `[from, to]` (either end open), by day and
-/// start ([`shown_naps`]; a day either side is read for its overlaps).
+/// start ([`shown_naps`]; a day either side is read for its overlaps),
+/// each with its stage spans ([`in_nap`]).
 pub fn nap_list(
     conn: &Connection,
     pid: ProfileId,
     from: Option<&str>,
     to: Option<&str>,
 ) -> Result<Vec<Nap>, Error> {
-    let near: Vec<Nap> = conn
+    let mut shown: Vec<Nap> = shown_naps(naps_near(conn, pid, from, to)?)
+        .into_iter()
+        .filter(|n| {
+            from.is_none_or(|f| n.day.as_str() >= f) && to.is_none_or(|t| n.day.as_str() <= t)
+        })
+        .collect();
+    if !shown.is_empty() {
+        let stages = sleep_stage_list(conn, pid, from, to)?;
+        for n in &mut shown {
+            n.stages = stages.iter().filter(|s| in_nap(s, n)).cloned().collect();
+        }
+    }
+    Ok(shown)
+}
+
+/// Every nap of `pid` stored in `[from, to]` and a day either side, shown
+/// or not.
+fn naps_near(
+    conn: &Connection,
+    pid: ProfileId,
+    from: Option<&str>,
+    to: Option<&str>,
+) -> Result<Vec<Nap>, Error> {
+    Ok(conn
         .prepare_cached(
             "SELECT uid, day, start_at, end_at, source, source_key, asleep_min FROM nap
              WHERE profile_id = ?1 AND day >= coalesce(date(?2, '-1 day'), '')
                AND day <= coalesce(date(?3, '+1 day'), '9999-12-31')",
         )?
         .query_map(params![pid, from, to], nap_row)?
-        .collect::<rusqlite::Result<_>>()?;
-    Ok(shown_naps(near)
-        .into_iter()
-        .filter(|n| {
-            from.is_none_or(|f| n.day.as_str() >= f) && to.is_none_or(|t| n.day.as_str() <= t)
-        })
-        .collect())
+        .collect::<rusqlite::Result<_>>()?)
+}
+
+/// Whether stage span `s` is nap `n`'s: from its source, on its day,
+/// starting inside it.
+fn in_nap(s: &SleepStage, n: &Nap) -> bool {
+    let at = |x: &str| x.parse::<Timestamp>().ok();
+    let same_source = matches!(
+        (n.source, s.source),
+        (NapSource::HealthConnect, StageSource::HealthConnect)
+            | (NapSource::Import, StageSource::Import)
+    );
+    match (at(&n.start_at), at(&n.end_at), at(&s.start_at)) {
+        (Some(start), Some(end), Some(t)) => same_source && n.day == s.day && start <= t && t < end,
+        _ => false,
+    }
 }
 
 /// Every nap `pid` has stored, hidden ones too, by day and start (what is
@@ -443,6 +480,7 @@ fn nap_row(r: &Row) -> rusqlite::Result<Nap> {
         end_at,
         source,
         source_key: r.get(5)?,
+        stages: Vec::new(),
     })
 }
 

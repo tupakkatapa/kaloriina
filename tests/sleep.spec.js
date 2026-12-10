@@ -422,6 +422,41 @@ test("the hypnogram is in the macros' colours, as tall as a bar chart reads", as
   expect((await line.boundingBox()).height).toBeGreaterThanOrEqual(61);
 });
 
+test("a staged nap has its own hypnogram under its row, apart from the night's", async ({
+  page,
+  request,
+}, testInfo) => {
+  const { tag } = unique(42, testInfo);
+  const pid = await ownProfile(page, request, `Nap stages ${tag}`);
+  await sync(request, pid, [
+    {
+      ...staged,
+      naps: [
+        {
+          key: `staged-nap-${tag}`,
+          start_at: "2026-09-02T17:00:00Z",
+          end_at: "2026-09-02T18:00:00Z",
+          asleep_min: 50,
+        },
+      ],
+    },
+  ]);
+  await page.goto("/#/day/2026-09-02");
+  const lines = sleepCard(page).getByRole("img", {
+    name: /^Sleep stages from/u,
+  });
+  await expect(lines).toHaveCount(2);
+  await expect(lines.first()).toHaveAttribute(
+    "aria-label",
+    /^Sleep stages from 00:00 to 07:00: /u,
+  );
+  const nap = sleepCard(page).locator(".log-rows .night-line");
+  await expect(nap).toHaveAttribute(
+    "aria-label",
+    /^Sleep stages from 20:00 to 21:00: awake 10\smin, REM 0\smin, light 50\smin, deep 0\smin\.$/u,
+  );
+});
+
 test("the hypnogram says the stage under the pointer, a hold, or the arrow keys", async ({
   page,
   request,

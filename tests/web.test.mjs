@@ -478,7 +478,7 @@ test("screens import screens only to compose them", () => {
     "activity → run": ["runBanner"],
     "diary → amount-view": ["amountView", "repeatFrom"],
     "diary → day-activity": ["activityCard"],
-    "diary → day-details": ["sleepCard"],
+    "diary → day-details": ["napLine", "sleepCard"],
     "diary → log": ["logCard", "napRows"],
     "diary → outbox": ["waitingSection"],
     "diary → run": ["runBanner"],

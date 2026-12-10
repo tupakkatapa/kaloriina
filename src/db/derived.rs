@@ -28,8 +28,9 @@ use crate::model::{
 /// Connect nights are made again from the raw sleep sessions (2: an
 /// early-night block joins its night; 3: the server makes them, their HRV
 /// and heart rate with them, the phone no longer; 4: every early-night
-/// block before a night joins it, not only the last).
-pub(super) const NIGHT_RULE_VERSION: i64 = 4;
+/// block before a night joins it, not only the last; 5: a nap keeps its
+/// stage spans).
+pub(super) const NIGHT_RULE_VERSION: i64 = 5;
 
 /// Bumped when how resting energy is derived changes (1: Health Connect's
 /// basal metabolic rate, one origin a profile).

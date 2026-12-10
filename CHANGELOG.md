@@ -21,7 +21,7 @@ Breaking: meals are gone, each one becomes a recipe (database 70 → 75; from 0.
   - "?" says why, with Not today or Never suggest (Undo); Profile lists the never suggested
 - Logging a food starts at the amount and serving you logged it with last time
 - Log again today, in the editor of an entry on another day
-- Activity offers the workout to start again: today's planned one, else the last one done
+- Activity offers the workout to start again: today's planned one, else the last one done; the two done before it each have a Start under it
 - AMOLED theme; the system bars follow the theme, black under AMOLED
 - Space is Done on a workout run
 - An evening check-in prompt and a weigh-in reminder, with Settings → Reminders to turn them off

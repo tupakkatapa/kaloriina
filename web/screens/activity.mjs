@@ -154,27 +154,48 @@ const workoutRow = (w, lib) =>
 
 // "Pull day · last done Mon, Nov 9 · Start": the workout to start again
 // when no run waits, today's planned one first, else the last done before
-// today (the lower id on a tie); null when there's none with steps.
+// today (the lower id on a tie); under it the next AGAIN_MORE done before
+// today, each with its own Start. Null when there's none with steps.
+const AGAIN_MORE = 2;
 function startAgain(workouts, plans) {
   const runnable = workouts.filter((w) => !w.archived && w.steps?.length);
   const planned = plans
     .map((p) => runnable.find((w) => w.id === p.workout_id))
     .find(Boolean);
-  const [last] = runnable
+  const done = runnable
     .filter((w) => w.last_done && w.last_done < today())
     .toSorted((a, b) => b.last_done.localeCompare(a.last_done) || a.id - b.id);
-  const w = planned ?? last;
+  const [w, ...more] = [
+    ...(planned ? [planned] : []),
+    ...done.filter((x) => x !== planned),
+  ];
   if (!w) return null;
-  return h(
-    "p",
-    { class: "run-banner start-again" },
+  return [
     h(
-      "span",
-      {},
-      `${w.name} · ${planned ? "planned today" : `last done ${pretty(w.last_done)}`}`,
+      "p",
+      { class: "run-banner start-again" },
+      h(
+        "span",
+        {},
+        `${w.name} · ${w === planned ? "planned today" : `last done ${pretty(w.last_done)}`}`,
+      ),
+      startLink(w),
     ),
-    startLink(w),
-  );
+    more.length > 0
+      ? h(
+          "ul",
+          { class: "results card start-more", "aria-label": "Or start again" },
+          more.slice(0, AGAIN_MORE).map((x) =>
+            menuRow({
+              href: href.workout(x.id),
+              name: x.name,
+              detail: whole(`Last done ${pretty(x.last_done)}`),
+              action: startLink(x, { cls: "button" }),
+            }),
+          ),
+        )
+      : null,
+  ];
 }
 
 // The Activity tab: "Log an activity" in its header, this week in a line,

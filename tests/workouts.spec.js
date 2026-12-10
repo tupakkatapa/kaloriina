@@ -1323,6 +1323,41 @@ test("Start again names the last workout done before today and starts it", async
   await expect(page).toHaveURL(new RegExp(`#/workout/${last.id}/run`, "u"));
 });
 
+test("Start again offers the next two done under the last, each with Start", async ({
+  page,
+  request,
+}, testInfo) => {
+  const today = await fixedToday(page);
+  const { tag } = unique(1303, testInfo);
+  const id = await exerciseIds(request);
+  const pid = await ownProfile(page, request, `More again ${tag}`);
+  const steps = [{ kind: "exercise", exercise_id: id("Burpee"), reps: 10 }];
+  const names = ["Fourth", "Third", "Second", "First", "Today"];
+  const ws = await Promise.all(
+    names.map((n) => workout(request, { name: `${n} ${tag}`, steps })),
+  );
+  for (const [i, w] of ws.entries())
+    await session(request, pid, {
+      day: shift(today, i - 4),
+      name: w.name,
+      workout_id: w.id,
+      minutes: 20,
+      kcal: 100,
+      sets: [],
+    });
+  await page.goto("/#/activity");
+  await expect(page.locator(".start-again")).toHaveText(
+    new RegExp(`^First ${tag} · last done `, "u"),
+  );
+  const more = page.getByRole("list", { name: "Or start again" });
+  await expect(more.getByRole("listitem")).toHaveText([
+    new RegExp(`^Second ${tag}.*Last\\sdone.*Start$`, "u"),
+    new RegExp(`^Third ${tag}.*Last\\sdone.*Start$`, "u"),
+  ]);
+  await more.getByRole("link", { name: `Start Third ${tag}` }).click();
+  await expect(page).toHaveURL(new RegExp(`#/workout/${ws[1].id}/run`, "u"));
+});
+
 test("Start again offers today's planned workout before the last done", async ({
   page,
   request,

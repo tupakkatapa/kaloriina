@@ -314,10 +314,10 @@ export function render(
   };
   pick(picked());
   return [
+    slot,
     energyBalance(numbers, maintenance),
     pace ? h("p", { class: "muted goal-pace" }, pace) : null,
     foodQuality(prepare(ctx), data.days, before.days),
-    slot,
     charts || calendar
       ? choice({
           name: METRIC_KEY,

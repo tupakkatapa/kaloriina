@@ -74,6 +74,7 @@ Breaking: meals are gone, each one becomes a recipe (database 70 → 75; from 0.
 - A day with a one-off item reads its nutrients other than energy as floors ("≥"); one without kcal is left out as a day not fully logged
 - Sources: one-off items' share reads with imported history's
 - Highlights no longer repeat a change a tile shows: activities' count (now on its tile), and the picked habit's
+- Summary → Food opens with its Highlights, as the other tabs do; Energy balance and food quality follow
 - The Diary says when backups need looking at
 - `kaloriina import` is `kaloriina import-cronometer`; the old name still works
 - `kaloriina import-google-health` follows the server's time zone; `--time-zone` is needed only before the server has run, and one other than the server's is refused

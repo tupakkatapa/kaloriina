@@ -949,6 +949,27 @@ test("Highlights wear their tone; low iron warns with good sources", async ({
   await expect(page.locator("details.correlations")).toHaveCount(0);
 });
 
+test("Food's Highlights open its page, as on the other tabs", async ({
+  page,
+}) => {
+  const sep = daysOf("2025-09-01", "2025-09-30");
+  await mock(page, {
+    days: sep.map((day) => ({
+      day,
+      total: { energy: 2000, iron: 9 },
+      ratings: rated(day),
+    })),
+    targets: [{ metric: "iron", value: 16, min: 16, max: null }],
+  });
+  await page.goto("/#/summary/food/month/2025-09-15");
+  await expect(cards(page).first()).toBeVisible();
+  const top = async (selector) =>
+    (await page.locator(selector).boundingBox()).y;
+  expect(await top(".summary > .insights")).toBeLessThan(
+    await top(".food-quality"),
+  );
+});
+
 // Night i's minutes asleep: 6–8 h, spread over the weekdays.
 const asleep = (i) => 360 + ((i * 37) % 120);
 

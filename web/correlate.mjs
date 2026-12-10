@@ -388,6 +388,13 @@ const rhoOf = (a, b, days) =>
     days.map(([, d]) => b.values.get(d)),
   );
 
+// The food series a built-in habit's series is read from ("habit:caffeine"
+// is "caffeine", "habit:water" is "n:water"); none for a tracker's.
+const foodTwin = (k) => {
+  const key = /^habit:(\D.*)$/u.exec(k)?.[1];
+  return key ? [key, `n:${key}`] : [];
+};
+
 // A slice of `discover` gives the main thread back after this long, so a
 // tap waits no more.
 const SLICE_MS = 40;
@@ -405,8 +412,9 @@ const pause = () =>
 // Async: it yields every SLICE_MS.
 export async function discover(series, through) {
   const { end, raw, prepared } = windowed(series, through);
+  const enough = (k) => prepared[k]?.samples.length >= D_MIN_PAIRS;
   const keys = Object.keys(prepared).filter(
-    (k) => prepared[k].samples.length >= D_MIN_PAIRS,
+    (k) => enough(k) && !foodTwin(k).some((t) => enough(t)),
   );
   const about = Object.fromEntries(
     keys.map((k) => [k, describe(k, prepared[k])]),

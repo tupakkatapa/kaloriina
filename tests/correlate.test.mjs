@@ -313,3 +313,14 @@ test("touching: a subtab lists the pairs of its domain", () => {
   assert.equal(touching(found, "food").length, 0);
   assert.equal(touching(found, "activity").length, 0);
 });
+
+test("discovery: a built-in habit and its food series are one series", async () => {
+  const s = lagged("caffeine", "checkin:stress", 90, 0);
+  s["habit:caffeine"] = { ...s.caffeine, groups: ["food"] };
+  s["n:water"] = { ...s.caffeine, groups: ["food"] };
+  s["habit:water"] = { ...s.caffeine, groups: ["food"] };
+  assert.deepEqual(
+    (await discover(s, THROUGH)).map((r) => r.id),
+    ["pattern:caffeine~checkin:stress", "pattern:checkin:stress~n:water"],
+  );
+});
